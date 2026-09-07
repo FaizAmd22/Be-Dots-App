@@ -9,7 +9,7 @@ export const AppDataSource = new DataSource({
     password: process.env.POSTGRES_PASSWORD,
     database: process.env.POSTGRES_DATABASE,
     ssl: process.env.POSTGRES_SSL === "true" ? { rejectUnauthorized: false } : false,
-    synchronize: true,
+    synchronize: process.env.NODE_ENV !== "production",
     logging: false,
     entities: process.env.NODE_ENV === "production"
     ? ["build/entities/*.js"]

@@ -1,4 +1,4 @@
-import { Repository } from "typeorm";
+import { ILike, Repository } from "typeorm";
 import { User } from "../entities/User";
 import { AppDataSource } from "../data-source";
 import * as bcrypt from "bcrypt";
@@ -57,12 +57,15 @@ export default new (class UserService {
         }
     }
 
-    async getUser(username: string) {
+    async getUser(keyword: string) {
         try {
             // let dataUser = await redisClient.get("user");
     
             const response = await this.UserRepostory.findOne({
-                where: { username },
+                where: [
+                    { username: ILike(keyword) },
+                    { name: ILike(keyword) }
+                ],
                 relations: {
                     threads: true,
                     likes: true,
