@@ -19,3 +19,10 @@ export const updateUserSchema = Joi.object({
     cover_photo: Joi.string().allow(null),
     bio: Joi.string().max(50).allow(null)
 })
+
+export const googleRegisterSchema = Joi.object({
+    signupToken: Joi.string().required(),
+    username: Joi.string().min(2).max(100).pattern(/^[a-zA-Z0-9_.]+$/).required().messages({
+        "string.pattern.base": "Username hanya boleh berisi huruf, angka, titik, dan garis bawah!"
+    })
+})

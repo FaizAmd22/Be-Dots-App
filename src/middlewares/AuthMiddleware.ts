@@ -12,7 +12,15 @@ export default new (class AuthMiddleware {
         const token = authHeader.split(" ")[1];
 
         try {
-            const verif = jwt.verify(token, process.env.SECRET_KEY!);
+            const verif = <any>jwt.verify(token, process.env.SECRET_KEY!);
+
+            // signupToken Google ditandatangani dengan SECRET_KEY yang sama tapi
+            // tidak memuat id user. Tanpa cek ini token itu lolos sebagai sesi
+            // dengan id undefined, dan query "where id" tanpa nilai bisa
+            // mengembalikan user sembarang.
+            if (!verif || typeof verif.id !== "number")
+                return res.status(401).json({ message: "Token is not valid" });
+
             res.locals.session = verif;
 
             next();

@@ -12,11 +12,20 @@ export class User {
     @Column({ length: 100 })
     name!: string;
 
-    @Column({ length: 100 })
+    @Column({ length: 100, unique: true })
     username!: string;
 
-    @Column({ length: 255, select: false })
-    password!: string;
+    // Nullable: akun yang dibuat lewat Google tidak punya password.
+    @Column({ length: 255, select: false, nullable: true })
+    password?: string;
+
+    // Diisi hanya untuk akun Google. Nullable karena user lama mendaftar tanpa email.
+    @Column({ length: 255, unique: true, nullable: true })
+    email?: string;
+
+    // Google account id (klaim "sub" dari ID token).
+    @Column({ length: 100, unique: true, nullable: true })
+    google_id?: string;
 
     @Column({ nullable: true })
     picture?: string;

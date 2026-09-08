@@ -6,6 +6,7 @@
       "target": "ES5",
       "module": "CommonJS",
       "moduleResolution": "node",
+      "skipLibCheck": true,
       "outDir": "./build",
       "emitDecoratorMetadata": true,
       "experimentalDecorators": true,

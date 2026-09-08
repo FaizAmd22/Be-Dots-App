@@ -22,6 +22,26 @@ export default new (class AuthController {
         }
     }
 
+    async loginWithGoogle(req: Request, res: Response) {
+        try {
+            const response = await AuthService.loginWithGoogle(req, res);
+            return res.status(200).json(response);
+        } catch (error: any) {
+            const status = error.status || 500;
+            res.status(status).json({ message: error.message || 'Internal Server Error' });
+        }
+    }
+
+    async registerWithGoogle(req: Request, res: Response) {
+        try {
+            const response = await AuthService.registerWithGoogle(req, res);
+            return res.status(201).json(response);
+        } catch (error: any) {
+            const status = error.status || 500;
+            res.status(status).json({ message: error.message || 'Internal Server Error' });
+        }
+    }
+
     async logout(req: Request, res: Response) {
         try {
             return res.status(200).json({ message: "Logout Success!" });

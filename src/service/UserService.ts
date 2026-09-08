@@ -1,4 +1,5 @@
-import { ILike, Repository } from "typeorm";
+import { Equal, ILike, Repository } from "typeorm";
+import { Follow } from "../entities/Follow";
 import { User } from "../entities/User";
 import { AppDataSource } from "../data-source";
 import * as bcrypt from "bcrypt";
@@ -200,16 +201,20 @@ export default new (class UserService {
                 following: true
             }
         });
-        return await Promise.all(
-            response.map(async (val) => {
-                const follow = await FollowService.getFollow(val.id, id);
 
-                return {
-                    ...val,
-                    isFollow: follow,
-                };
-            })
-        );
+        // Ambil daftar yang sudah di-follow dalam satu query, lalu cocokkan di
+        // memori. Sebelumnya tiap user memicu satu query count sendiri, jadi
+        // biayanya ikut bertambah setiap kali jumlah user bertambah.
+        const follows = await AppDataSource.getRepository(Follow).find({
+            where: { follower: Equal(id) },
+            relations: { following: true },
+        });
+        const followedIds = new Set(follows.map((follow) => follow.following?.id));
+
+        return response.map((val) => ({
+            ...val,
+            isFollow: followedIds.has(val.id),
+        }));
     }
 
     async update(id: any, session: number, data: any) {
@@ -306,11 +311,18 @@ export default new (class UserService {
             
             const user = await this.UserRepostory.findOne({
                 where: { id },
-                select: { password }
+                select: { id: true, password: true }
             })
 
-            const compared = await bcrypt.compare(password, user!.password)
-            if (!compared) return { message: "Password wrong!" }
+            if (!user) return { message: "User not found!" }
+
+            // Akun Google tidak punya password, jadi tidak ada yang bisa dicocokkan.
+            // Permintaan ini sudah lolos AuthMiddleware dan session-nya milik akun
+            // yang sama, jadi konfirmasi password dilewati untuk akun seperti itu.
+            if (user.password) {
+                const compared = await bcrypt.compare(password, user.password)
+                if (!compared) return { message: "Password wrong!" }
+            }
             
             await this.UserRepostory.delete({ id })
             // await redisClient.del("users");

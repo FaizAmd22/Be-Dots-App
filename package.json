@@ -21,6 +21,7 @@
       "cors": "^2.8.5",
       "dotenv": "^16.4.2",
       "express": "^4.18.2",
+      "google-auth-library": "^11.0.2",
       "joi": "^17.12.1",
       "jsonwebtoken": "^9.0.2",
       "multer": "^1.4.5-lts.1",
@@ -36,9 +37,9 @@
       "build": "tsc",
       "typeorm": "typeorm-ts-node-commonjs",
       "migrate:generate": "npx typeorm-ts-node-commonjs migration:generate ./src/migrations/My-Migration -d ./src/data-source.ts",
+      "migrate:baseline": "node scripts/baseline-migrations.js",
       "migrate:run": "npx typeorm-ts-node-commonjs migration:run -d ./src/data-source.ts",
       "schema:drop": "npx typeorm-ts-node-commonjs schema:drop -d ./src/data-source.ts",
       "install-and-build": "npm install && npm run build"
    }
-
 }

@@ -16,6 +16,8 @@ const uploadCoverMiddleware = new uploadFile("cover_photo");
 // Auth API
 routes.post("/register", authController.register)
 routes.post("/login", authController.login)
+routes.post("/auth/google", authController.loginWithGoogle)
+routes.post("/auth/google/register", authController.registerWithGoogle)
 routes.delete("/logout", authController.logout)
 
 // User API

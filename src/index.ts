@@ -17,7 +17,6 @@ AppDataSource.initialize()
         origin: "*",
         methods: ["GET", "POST", "PATCH", "DELETE"],
         allowedHeaders: ["Origin", "Content-Type", "Authorization", "Accept"],
-        preflightContinue: true,
       })
     );
 
