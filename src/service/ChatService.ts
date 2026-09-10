@@ -385,6 +385,10 @@ export default new (class ChatService {
             return {
                 message: "Success getting messages!",
                 hasMore,
+                // Batas baca lawan bicara saat ini. Klien menyimpannya supaya pesan
+                // yang tiba belakangan (lewat socket atau respons POST yang telat)
+                // langsung tampil dengan centang yang benar.
+                readCursor,
                 // Dibalik supaya urut lama ke baru, siap ditampilkan apa adanya.
                 data: page.reverse().map((item) => this.shapeMessage(item, readCursor, userId)),
             }
@@ -401,14 +405,6 @@ export default new (class ChatService {
             if (!UUID_PATTERN.test(conversationId))
                 throw new ResponseError(404, "Conversation not found!")
 
-            // Verifikasi keanggotaan dan pengambilan data pengirim dijalankan
-            // bersamaan — keduanya tidak saling bergantung. Data pengirim diambil
-            // di sini supaya nanti tidak perlu query ulang setelah pesan disimpan.
-            const [, sender] = await Promise.all([
-                this.assertParticipant(conversationId, userId),
-                this.userRepository.findOne({ where: { id: userId } }),
-            ])
-
             const files = (req.files as Express.Multer.File[]) || []
 
             const { error, value } = createMessageSchema.validate({
@@ -420,40 +416,96 @@ export default new (class ChatService {
             if (!value.content && !files.length)
                 throw new ResponseError(400, "Message can't be empty!")
 
-            const images = files.length
-                ? await cloudinary.destinations(files.map((file) => file.filename))
-                : []
+            // Keanggotaan dicek terpisah HANYA kalau ada gambar, dan sebelum
+            // mengunggah: orang luar tidak boleh bisa membuat server mengunggah
+            // ke Cloudinary. Untuk pesan teks, pengecekannya sudah ikut di dalam
+            // query INSERT di bawah, jadi tidak perlu perjalanan tambahan.
+            let images: string[] = []
+            if (files.length) {
+                await this.assertParticipant(conversationId, userId)
+                images = await cloudinary.destinations(files.map((file) => file.filename))
+            }
 
-            const message = this.messageRepository.create({
-                conversation: { id: conversationId } as Conversation,
-                sender: { id: userId } as User,
-                content: value.content || undefined,
-                client_id: value.client_id || undefined,
-                images: images.length ? images : undefined,
-                // Gambar pertama tetap disimpan di kolom lama.
-                image: images[0],
-            })
+            // Semuanya dalam SATU perjalanan ke database. Sebelumnya ada empat
+            // yang berderet: cek keanggotaan + data pengirim, INSERT, dua UPDATE,
+            // lalu SELECT peserta untuk notifikasi. Dengan database terkelola yang
+            // letaknya jauh dari server, jumlah perjalanan inilah yang terasa,
+            // bukan berat query-nya.
+            //
+            // - INSERT hanya terjadi kalau pengirim memang peserta (WHERE EXISTS).
+            // - Kedua UPDATE hanya jalan kalau INSERT-nya terjadi. CTE yang
+            //   mengubah data selalu dieksekusi walau hasilnya tidak dibaca.
+            // - Data pengirim dan daftar peserta ikut dikembalikan, untuk bentuk
+            //   response dan tujuan notifikasi socket.
+            //
+            // Tiap parameter diberi tipe eksplisit: di dalam INSERT ... SELECT,
+            // parameter tanpa tipe dianggap text, dan text tidak otomatis
+            // dikonversi ke uuid.
+            const rows: any[] = await AppDataSource.query(
+                `WITH inserted AS (
+                     INSERT INTO messages ("conversationId", "senderId", content, client_id, images, image)
+                     SELECT $1::uuid, $2::int, $3::varchar, $4::varchar, $5::text[], $6::varchar
+                     WHERE EXISTS (
+                         SELECT 1 FROM conversation_participants
+                         WHERE "conversationId" = $1::uuid AND "userId" = $2::int
+                     )
+                     RETURNING id, content, image, images, client_id, is_forwarded, created_at
+                 ),
+                 touch_conversation AS (
+                     UPDATE conversations SET last_message_at = NOW()
+                     WHERE id = $1::uuid AND EXISTS (SELECT 1 FROM inserted)
+                 ),
+                 sender_read AS (
+                     UPDATE conversation_participants
+                     SET last_read_message_id = (SELECT id FROM inserted)
+                     WHERE "conversationId" = $1::uuid AND "userId" = $2::int
+                       AND EXISTS (SELECT 1 FROM inserted)
+                 )
+                 SELECT i.*,
+                        u.name AS sender_name,
+                        u.username AS sender_username,
+                        u.picture AS sender_picture,
+                        u.last_seen_at AS sender_last_seen_at,
+                        ARRAY(
+                            SELECT p."userId" FROM conversation_participants p
+                            WHERE p."conversationId" = $1::uuid
+                        ) AS participant_ids
+                 FROM inserted i
+                 JOIN users u ON u.id = $2::int`,
+                [
+                    conversationId,
+                    userId,
+                    value.content || null,
+                    value.client_id || null,
+                    images.length ? images : null,
+                    // Gambar pertama tetap disimpan di kolom lama.
+                    images[0] || null,
+                ]
+            )
 
-            // insert(), bukan save(): save() membungkus INSERT dalam
-            // START TRANSACTION / COMMIT sehingga butuh tiga perjalanan ke
-            // database untuk menyimpan satu baris.
-            const inserted = await this.messageRepository.insert(message)
-            message.id = inserted.identifiers[0].id
-            message.created_at = inserted.generatedMaps[0]?.created_at || new Date()
+            const row = rows[0]
+            if (!row) throw new ResponseError(403, "You are not a participant of this conversation!")
 
-            // Dua pembaruan ini tidak saling bergantung, jadi dijalankan bersamaan:
-            // urutan daftar percakapan, dan penanda bahwa pengirim otomatis sudah
-            // membaca pesannya sendiri.
-            await Promise.all([
-                this.conversationRepository.update(conversationId, { last_message_at: new Date() }),
-                this.participantRepository.update(
-                    { conversation: Equal(conversationId), user: Equal(userId) },
-                    { last_read_message_id: message.id }
-                ),
-            ])
-
-            message.sender = sender || undefined
-            const shaped = this.shapeMessage(message, null, userId)
+            const shaped = this.shapeMessage(
+                {
+                    id: row.id,
+                    content: row.content,
+                    image: row.image,
+                    images: row.images,
+                    client_id: row.client_id,
+                    is_forwarded: row.is_forwarded,
+                    created_at: row.created_at,
+                    sender: {
+                        id: userId,
+                        name: row.sender_name,
+                        username: row.sender_username,
+                        picture: row.sender_picture,
+                        last_seen_at: row.sender_last_seen_at,
+                    } as User,
+                } as Message,
+                null,
+                userId
+            )
 
             // Pengirim TIDAK dikecualikan: dia bisa membuka dua tab, dan tab
             // lainnya harus ikut menerima. Duplikat dicegah di klien lewat client_id.
@@ -461,9 +513,13 @@ export default new (class ChatService {
                 conversationId,
                 message: shaped,
             })
-            await this.notifyParticipants(conversationId, "chat:conversation-updated", {
-                conversationId,
-            })
+
+            // Daftar peserta sudah ikut terambil di query di atas, jadi tidak
+            // perlu query lagi seperti di notifyParticipants.
+            const participantIds: number[] = row.participant_ids || []
+            participantIds.forEach((id) =>
+                emitToUser(id, "chat:conversation-updated", { conversationId })
+            )
 
             return {
                 message: "Message sent!",
@@ -484,32 +540,70 @@ export default new (class ChatService {
                 throw new ResponseError(404, "Conversation not found!")
 
             // Satu query untuk semuanya: cari pesan terakhir, simpan sebagai batas
-            // baca, sekaligus jadi pengecekan keanggotaan — baris hanya ter-update
-            // kalau pemanggil memang peserta percakapan ini.
-            // query() untuk UPDATE mengembalikan [rows, affected]; yang menandakan
-            // ada tidaknya baris terpengaruh adalah elemen kedua, bukan panjang
-            // arraynya — panjangnya selalu 2.
-            const [, affected] = await AppDataSource.query(
-                `UPDATE conversation_participants p
-                    SET last_read_message_id = COALESCE(
-                        -- MAX() tidak tersedia untuk tipe uuid, jadi diambil
-                        -- lewat pengurutan. UUID v7 terurut menurut waktu.
-                        (SELECT m.id FROM messages m
-                          WHERE m."conversationId" = $1
-                          ORDER BY m.id DESC LIMIT 1),
-                        p.last_read_message_id
-                    )
-                  WHERE p."conversationId" = $1 AND p."userId" = $2`,
-                [conversationId, userId]
-            )
+            // baca, lalu kembalikan batas baca SEMUA peserta. Sekaligus jadi
+            // pengecekan keanggotaan — hasilnya kosong kalau pemanggil bukan peserta.
+            //
+            // GREATEST, bukan langsung pesan terakhir: kalau pesan terakhir baru
+            // dihapus untuk semua, batas baca tidak boleh mundur, karena centang
+            // dua di layar lawan bicara akan kembali jadi satu.
+            //
+            // Tabelnya di-JOIN dengan dirinya sendiri ("previous") untuk membaca
+            // nilai SEBELUM diubah; dari situ diketahui apakah batasnya benar-benar
+            // maju. MAX() tidak tersedia untuk uuid, jadi pesan terakhir diambil
+            // lewat pengurutan (UUID v7 terurut menurut waktu).
+            const rows: Array<{ userId: number; last_read_message_id: string | null; changed: boolean }> =
+                await AppDataSource.query(
+                    `WITH latest AS (
+                         SELECT m.id FROM messages m
+                         WHERE m."conversationId" = $1::uuid
+                         ORDER BY m.id DESC LIMIT 1
+                     ),
+                     updated AS (
+                         UPDATE conversation_participants p
+                            SET last_read_message_id = GREATEST((SELECT id FROM latest), previous.last_read_message_id)
+                           FROM conversation_participants previous
+                          WHERE previous.id = p.id
+                            AND p."conversationId" = $1::uuid
+                            AND p."userId" = $2::int
+                         RETURNING p."userId",
+                                   p.last_read_message_id,
+                                   p.last_read_message_id IS DISTINCT FROM previous.last_read_message_id AS changed
+                     )
+                     SELECT "userId", last_read_message_id, changed FROM updated
+                     UNION ALL
+                     SELECT p."userId", p.last_read_message_id, false
+                       FROM conversation_participants p
+                      WHERE p."conversationId" = $1::uuid
+                        AND p."userId" <> $2::int
+                        AND EXISTS (SELECT 1 FROM updated)`,
+                    [conversationId, userId]
+                )
 
-            if (!affected)
-                throw new ResponseError(403, "You are not a participant of this conversation!")
+            const mine = rows.find((row) => row.userId === userId)
+            if (!mine) throw new ResponseError(403, "You are not a participant of this conversation!")
 
-            // Centang dua di layar lawan bicara berubah tanpa perlu refresh.
-            emitToConversation(conversationId, "chat:read", { conversationId, userId })
+            // Batas baca semua peserta, bukan hanya milik pembaca: di grup, centang
+            // dua baru muncul kalau SEMUA lawan bicara sudah membaca, dan tiap
+            // klien menghitung sendiri siapa "lawan bicara"-nya.
+            const reads = rows.map((row) => ({
+                userId: row.userId,
+                last_read_message_id: row.last_read_message_id,
+            }))
 
-            return { message: "Conversation marked as read!" }
+            // Hanya dikirim kalau batasnya benar-benar maju. Tanpa ini, setiap kali
+            // percakapan dibuka ulang, semua peserta ikut menerima event padahal
+            // tidak ada yang berubah.
+            //
+            // Dikirim ke room pribadi tiap peserta, bukan room percakapan: centang
+            // di DAFTAR percakapan juga harus berubah walau pengirimnya sedang
+            // tidak membuka ruang chat ini. Tab lain milik pembaca sendiri ikut
+            // menerima, supaya badge unread di sana ikut hilang.
+            if (mine.changed) {
+                const payload = { conversationId, userId, reads }
+                reads.forEach((read) => emitToUser(read.userId, "chat:read", payload))
+            }
+
+            return { message: "Conversation marked as read!", data: { reads } }
         } catch (error: any) {
             if (error instanceof ResponseError) throw error
             throw new ResponseError(500, error.message || "Something error while marking conversation as read!")

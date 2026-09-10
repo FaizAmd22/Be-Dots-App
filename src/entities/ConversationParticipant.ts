@@ -6,6 +6,9 @@ import { Conversation } from "./Conversation";
 // supaya DM dan grup memakai bentuk yang sama, hanya beda jumlah barisnya.
 @Entity({ name: "conversation_participants" })
 @Index("UQ_conversation_participant", ["conversation", "user"], { unique: true })
+// "Percakapan milik user X" (daftar percakapan, hitungan unread). Index unik di
+// atas tidak melayaninya karena kolom pertamanya conversation.
+@Index("IDX_conversation_participant_user", ["user"])
 export class ConversationParticipant {
     @PrimaryGeneratedColumn("uuid")
     id!: string;
