@@ -11,11 +11,15 @@ export const AppDataSource = new DataSource({
     database: process.env.POSTGRES_DATABASE,
     ssl: process.env.POSTGRES_SSL === "true" ? { rejectUnauthorized: false } : false,
     synchronize: process.env.NODE_ENV !== "production",
-    logging: false,
-    entities: process.env.NODE_ENV === "production"
-    ? ["build/entities/*.js"]
-    : ["src/entities/*.ts"],
-    migrations: process.env.NODE_ENV === "production"
-    ? ["build/migrations/*.js"]
-    : ["src/migrations/*.ts"],
+    // Dimatikan secara default; nyalakan sementara dengan TYPEORM_LOGGING=true
+    // saat perlu melihat query apa saja yang benar-benar dijalankan.
+    logging: process.env.TYPEORM_LOGGING === "true",
+    // Mengikuti lokasi file yang sedang dijalankan, bukan NODE_ENV: lewat ts-node
+    // __dirname menunjuk ke src/, lewat `node build/index.js` menunjuk ke build/.
+    //
+    // Sebelumnya ini bergantung pada NODE_ENV, sehingga `npm run dev` memuat entity
+    // dari build/*.js padahal kodenya jalan dari src/*.ts. TypeORM menganggapnya dua
+    // kelas berbeda, dan semua query yang menyentuh entity gagal dengan 500.
+    entities: [__dirname + "/entities/*.{ts,js}"],
+    migrations: [__dirname + "/migrations/*.{ts,js}"],
 })

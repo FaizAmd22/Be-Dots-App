@@ -11,6 +11,14 @@ export default new (class CloudinaryConfig {
         });
     }
 
+    // Mengunggah beberapa berkas sekaligus dan mengembalikan URL-nya berurutan.
+    // Dijalankan paralel supaya waktunya tidak menumpuk per gambar.
+    async destinations(images: string[]): Promise<string[]> {
+        this.upload();
+        const uploaded = await Promise.all(images.map((image) => this.destination(image)));
+        return uploaded.map((result) => result.secure_url);
+    }
+
     async destination(image: string): Promise<any> {
         try {
             return await cloudinary.uploader.upload(`src/upload/${image}`);

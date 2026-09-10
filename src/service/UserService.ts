@@ -6,6 +6,7 @@ import * as bcrypt from "bcrypt";
 import ResponseError from "../error/responseError";
 import cloudinary from "../libs/cloudinary";
 import FollowService from "./FollowService";
+import { isUserOnline } from "../libs/socket";
 
 export default new (class UserService {
     private readonly UserRepostory: Repository<User> = AppDataSource.getRepository(User);
@@ -62,20 +63,21 @@ export default new (class UserService {
         try {
             // let dataUser = await redisClient.get("user");
     
-            const response = await this.UserRepostory.findOne({
-                where: [
-                    { username: ILike(keyword) },
-                    { name: ILike(keyword) }
-                ],
-                relations: {
-                    threads: true,
-                    likes: true,
-                    following: true,
-                    follower: true,
-                    replies: true
-                }
-            });
-    
+            // Satu query dengan COUNT, bukan findOne yang memuat seluruh baris
+            // relasi (like, reply, follower, following) hanya untuk diambil
+            // panjangnya. Makin aktif user-nya, makin berat cara lama itu.
+            const rows = await AppDataSource.query(
+                `SELECT u.id, u.name, u.username, u.bio, u.picture, u.cover_photo,
+                        u.created_at, u.last_seen_at,
+                        (SELECT COUNT(*)::int FROM follows f WHERE f."followerId" = u.id) AS following,
+                        (SELECT COUNT(*)::int FROM follows f WHERE f."followingId" = u.id) AS follower
+                 FROM users u
+                 WHERE u.username ILIKE $1 OR u.name ILIKE $1
+                 LIMIT 1`,
+                [keyword]
+            );
+            const response = rows[0];
+
             if (!response) return { message: "User not found!" };
     
             let user = <any>[];
@@ -92,10 +94,12 @@ export default new (class UserService {
                     bio: response.bio,
                     picture: response.picture,
                     cover_photo: response.cover_photo,
+                    isOnline: isUserOnline(response.id),
+                    last_seen_at: response.last_seen_at || null,
                     created_at: response.created_at,
                     // isFollow: isFollow,
-                    following: response.follower?.length,
-                    follower: response.following?.length,
+                    following: response.following,
+                    follower: response.follower,
                     // thread: response.threads
                 };
                 // await redisClient.set("user", JSON.stringify(user));
@@ -114,26 +118,30 @@ export default new (class UserService {
         try {
             // let dataUser = await redisClient.get("user");
     
-            const response = await this.UserRepostory.findOne({
-                where: { username },
-                relations: {
-                    // threads: true,
-                    likes: true,
-                    following: true,
-                    follower: true,
-                    replies: true
-                }
-            });
-    
-            if (!response) return { message: "User not found!" };
-    
-            let user = <any>[];
-            // let user = JSON.parse(dataUser);
-    
-            // if (!user || JSON.stringify(user) !== JSON.stringify(response)) {
-            //     await redisClient.del("user");
+            // Satu query dengan COUNT, bukan findOne yang memuat seluruh baris
+            // relasi (like, reply, follower, following) hanya untuk diambil
+            // panjangnya. Makin aktif user-nya, makin berat cara lama itu.
+            // Status follow ikut dihitung di query yang sama, bukan query terpisah.
+            const rows = await AppDataSource.query(
+                `SELECT u.id, u.name, u.username, u.bio, u.picture, u.cover_photo,
+                        u.created_at, u.last_seen_at,
+                        (SELECT COUNT(*)::int FROM follows f WHERE f."followerId" = u.id) AS following,
+                        (SELECT COUNT(*)::int FROM follows f WHERE f."followingId" = u.id) AS follower,
+                        EXISTS (
+                            SELECT 1 FROM follows f
+                            WHERE f."followingId" = u.id AND f."followerId" = $2
+                        ) AS "isFollow"
+                 FROM users u
+                 WHERE u.username = $1
+                 LIMIT 1`,
+                [username, userId]
+            );
+            const response = rows[0];
 
-                const isFollow = await FollowService.getFollow(response.id, userId)
+            if (!response) return { message: "User not found!" };
+
+            let user = <any>[];
+            const isFollow = response.isFollow
                 user = {
                     id: response.id,
                     name: response.name,
@@ -141,10 +149,12 @@ export default new (class UserService {
                     bio: response.bio,
                     picture: response.picture,
                     cover_photo: response.cover_photo,
+                    isOnline: isUserOnline(response.id),
+                    last_seen_at: response.last_seen_at || null,
                     created_at: response.created_at,
                     isFollow: isFollow,
-                    following: response.follower?.length,
-                    follower: response.following?.length,
+                    following: response.following,
+                    follower: response.follower,
                     // thread: response.threads
                 };
                 // await redisClient.set("user", JSON.stringify(user));

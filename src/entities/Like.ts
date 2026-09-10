@@ -5,8 +5,8 @@ import { Reply } from "./Reply";
 
 @Entity({ name: "likes" })
 export class Like {
-    @PrimaryGeneratedColumn()
-    id!: number;
+    @PrimaryGeneratedColumn("uuid")
+    id!: string;
 
     @ManyToOne(() => Thread, (thread) => thread.likes, {
         onUpdate: "CASCADE",

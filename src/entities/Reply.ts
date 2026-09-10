@@ -5,14 +5,19 @@ import { Thread } from "./Thread";
 
 @Entity({ name: "replies" })
 export class Reply {
-    @PrimaryGeneratedColumn()
-    id!: number;
+    @PrimaryGeneratedColumn("uuid")
+    id!: string;
 
     @Column({ length: 160, nullable: true })
     content?: string;
 
     @Column({ nullable: true })
     image?: string;
+
+    // Daftar URL gambar. Kolom `image` yang lama dibiarkan ada dan tetap diisi
+    // gambar pertama, supaya data serta kode lama tidak ikut rusak.
+    @Column("text", { array: true, nullable: true })
+    images?: string[];
 
     @ManyToOne(() => Thread, (thread) => thread.replies, {
         onDelete: "CASCADE",

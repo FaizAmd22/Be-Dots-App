@@ -14,7 +14,7 @@ export default new (class ReplyController {
 
     async getReplyWithAuth(req: Request, res: Response) {
         try {
-            const threadId = parseInt(req.params.id, 10)
+            const threadId = req.params.id
         const userId = res.locals.session.id
             const response = await ReplyService.getReply(threadId, userId)
 
@@ -31,6 +31,15 @@ export default new (class ReplyController {
             return res.status(201).json(response);
         } catch (error: any) {
             return res.status(error.status).json(error.message);
+        }
+    }
+
+    async updateReply(req: Request, res: Response) {
+        try {
+            const response = await ReplyService.update(req, res);
+            return res.status(200).json(response);
+        } catch (error: any) {
+            return res.status(error.status || 500).json({ message: error.message });
         }
     }
 

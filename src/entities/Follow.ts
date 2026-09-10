@@ -3,8 +3,8 @@ import { User } from "./User";
 
 @Entity({ name: "follows" })
 export class Follow {
-    @PrimaryGeneratedColumn()
-    id!: number;
+    @PrimaryGeneratedColumn("uuid")
+    id!: string;
 
     @ManyToOne(() => User, (user) => user.follower, {
         onUpdate: "CASCADE",

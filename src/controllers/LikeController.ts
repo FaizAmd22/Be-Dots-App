@@ -13,7 +13,7 @@ export default new (class LikeController {
     }
     async getLike(req: Request, res: Response) {
         try {
-            const threadId = parseInt(req.params.threadId, 10)
+            const threadId = req.params.threadId
             const loginSession = res.locals.session.id
             console.log("userId :", loginSession);
             console.log("threadId :", threadId);

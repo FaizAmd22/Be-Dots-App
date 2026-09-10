@@ -27,7 +27,7 @@ export default new (class LikeService {
         }
     }
 
-    async getLikeThread(threadId: number, authorId: number) {
+    async getLikeThread(threadId: string, authorId: number) {
         const response = await this.likeRepository
             .createQueryBuilder("like")
             .where("like.thread = :thread", { thread: threadId })
@@ -44,7 +44,7 @@ export default new (class LikeService {
     }
 
     async likeThread(req: Request, res: Response) {
-        const threadId = parseInt(req.params.threadId, 10)
+        const threadId = req.params.threadId
         // console.log("thread Id :", threadId);
         const data = {
             thread: threadId
@@ -57,51 +57,40 @@ export default new (class LikeService {
         // console.log(loginSession);
         // console.log(value);
 
-        const likeSelected = await this.likeRepository.findOne({
-            where: {
-                author: {
-                    id: loginSession.id
-                },
-                thread: {
-                    id: value.thread
-                }
-            }
-        })
+        // Langsung coba hapus. Kalau ada barisnya berarti sebelumnya sudah
+        // di-like, dan urusannya selesai dalam SATU perjalanan ke database.
+        //
+        // Sebelumnya: SELECT dulu, lalu save() yang membungkus INSERT dalam
+        // START TRANSACTION/COMMIT — total empat perjalanan untuk satu klik.
+        // Query builder dipakai supaya jumlah baris terhapus terbaca lewat
+        // "affected". AppDataSource.query() untuk DELETE mengembalikan
+        // [rows, affected] — array yang panjangnya SELALU 2, sehingga memeriksa
+        // .length akan selalu bernilai benar.
+        const removed = await this.likeRepository
+            .createQueryBuilder()
+            .delete()
+            .where(`"authorId" = :authorId AND "threadId" = :threadId`, {
+                authorId: loginSession.id,
+                threadId: value.thread,
+            })
+            .execute()
 
-        // console.log("likeSelected :", likeSelected);
-
-        if (likeSelected) {
-            await this.likeRepository.remove(likeSelected)
-            // await redisClient.del("threadsWithAuth")
-            // await redisClient.del("threads");
-            // await redisClient.del("following");
-            // await redisClient.del("follower");
-            // await redisClient.del("users");
-
-            return {message: "Succes remove like!"}
+        if (removed.affected) {
+            return { message: "Succes remove like!", data: { liked: false } }
         }
 
-        const like = this.likeRepository.create({
+        const inserted = await this.likeRepository.insert({
             thread: value.thread,
-            author: {
-                id: loginSession.id
-            }
+            author: { id: loginSession.id },
         })
-
-        const response = await this.likeRepository.save(like)
-        // await redisClient.del("threadsWithAuth")
-        // await redisClient.del("threads");
-        // await redisClient.del("following");
-        // await redisClient.del("follower");
-        // await redisClient.del("users");
 
         return {
             message: "Success like!",
-            data: response
+            data: { id: inserted.identifiers[0].id, liked: true }
         }
     }
 
-    async getLikeReply(replyId: any, authorId: any) {
+    async getLikeReply(replyId: string, authorId: number) {
         const chk = await this.likeRepository
             .createQueryBuilder("like")
             .where("like.reply = :reply", { reply: replyId })

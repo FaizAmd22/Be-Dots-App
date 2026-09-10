@@ -4,7 +4,8 @@ import { AppDataSource } from "../data-source";
 import { Reply } from "../entities/Reply";
 import ResponseError from "../error/responseError";
 import cloudinary from "../libs/cloudinary";
-import { createReplySchema } from "../utils/validator/replyValidator";
+import { createReplySchema, updateReplySchema } from "../utils/validator/replyValidator";
+import { resolveEditedImages } from "../utils/editedImages";
 import LikeService from "./LikeService";
 
 export default new (class ReplyService {
@@ -39,13 +40,20 @@ export default new (class ReplyService {
             } else {
                 // const userId = res.locals.session.id
                 const userId = req.body.userId
+                const likedReplyRows: Array<{ replyId: string }> = await AppDataSource.query(
+                    `SELECT "replyId" FROM likes WHERE "authorId" = $1 AND "replyId" IS NOT NULL`,
+                    [userId]
+                )
+                const likedReplyIds = new Set(likedReplyRows.map((row) => row.replyId))
+
                 for (i; i < response.length; i++) {
-                    const isLiked = await LikeService.getLikeReply(response[i].id, userId)
+                    const isLiked = likedReplyIds.has(response[i].id)
                     
                     datas.push({
                         id: response[i].id,
                         content: response[i].content,
                         image: response[i].image,
+                        images: response[i].images || (response[i].image ? [response[i].image] : []),
                         isLike: isLiked,
                         likes: response[i].likes!.length,
                         replies: response[i].replies!.length,
@@ -64,7 +72,7 @@ export default new (class ReplyService {
         }
     }
 
-    async getReply(threadId: number, userId: number) {
+    async getReply(threadId: string, userId: number) {
         
         const response = await this.replyRepository
             .createQueryBuilder("reply")
@@ -79,13 +87,20 @@ export default new (class ReplyService {
         const replies = [];
         let i = 0;
         const len = response.length;
+        const likedRows: Array<{ replyId: string }> = await AppDataSource.query(
+            `SELECT "replyId" FROM likes WHERE "authorId" = $1 AND "replyId" IS NOT NULL`,
+            [userId]
+        )
+        const likedIds = new Set(likedRows.map((row) => row.replyId))
+
         for (i; i < len; i++) {
-            const isLike = await LikeService.getLikeReply(response[i].id, userId)
+            const isLike = likedIds.has(response[i].id)
 
             replies.push({
                 id: response[i].id,
                 content: response[i].content,
                 image: response[i].image,
+                images: response[i].images || (response[i].image ? [response[i].image] : []),
                 likes: response[i].likes!.length,
                 isLike: isLike,
                 replies: response[i].replies!.length,
@@ -108,61 +123,38 @@ export default new (class ReplyService {
         const loginSession = res.locals.session
         // console.log(loginSession);
         
-        const idParams = parseInt(req.params.id, 10)
+        const idParams = req.params.id
         // console.log("idParams :", idParams);
 
-        if (!req.file) {
-            data = {
-                content: req.body.content,
-                thread: idParams,
-                author: loginSession.id,
-            };
-        } else {
-            data = {
-                content: req.body.content,
-                thread: idParams,
-                image: req.file.filename,
-                author: loginSession.id,
-            };
-        }
-        // console.log("data :", data);
-        
+        data = {
+            content: req.body.content,
+            thread: idParams,
+            author: loginSession.id,
+        };
+
+        const files = (req.files as Express.Multer.File[]) || [];
+
         const {error, value} = createReplySchema.validate(data)
         if(error) throw new ResponseError(403, error.message)
-        let valid = {};
-        
-        // console.log("value :", value);
-        if (!data.image && !data.content) {
+
+        if (!files.length && !value.content) {
             return {message: "data can't be empty!"}
-        } else if (!data.image && data.content) {
-            valid = {
-                content: value.content,
-                thread: value.thread,
-                author: value.author,
-            };
-        } else if (data.image && !data.content) {
-            cloudinary.upload();
-            const uploadImage = await cloudinary.destination(value.image);
-            
-            valid = {
-                image: uploadImage.secure_url,
-                thread: value.thread,
-                author: value.author,
-            };
-        } else if (data.image && data.content) {
-            cloudinary.upload();
-            const uploadImage = await cloudinary.destination(value.image);
-    
-            valid = {
-                content: value.content,
-                image: uploadImage.secure_url,
-                thread: value.thread,
-                author: value.author,
-            };
         }
+
+        const images = files.length
+            ? await cloudinary.destinations(files.map((file) => file.filename))
+            : [];
+
+        const valid = {
+            content: value.content || undefined,
+            thread: value.thread,
+            author: value.author,
+            images: images.length ? images : undefined,
+            image: images[0],
+        };
         
-        // console.log("valid :", valid);
-        await this.replyRepository.save(valid);
+        // insert(), bukan save(): save() membungkus INSERT dalam transaksi.
+        await this.replyRepository.insert(valid);
         // await redisClient.del("threadsWithAuth")
         // await redisClient.del("threads");
 
@@ -171,6 +163,57 @@ export default new (class ReplyService {
             message: "Reply created!",
             data: valid,
         };
+    }
+
+    async update(req: Request, res: Response) {
+        const id = req.params.id
+        const session = res.locals.session.id
+
+        const oldData = await this.replyRepository.findOne({
+            where: { id },
+            relations: { author: true },
+        })
+
+        if (!oldData) throw new ResponseError(404, "Reply Not Found")
+        if (oldData.author?.id !== session)
+            throw new ResponseError(403, "Cannot edit another user's Reply")
+
+        const files = (req.files as Express.Multer.File[]) || []
+
+        const { error, value } = updateReplySchema.validate({ content: req.body.content })
+        if (error) throw new ResponseError(400, error.message)
+
+        const uploaded = files.length
+            ? await cloudinary.destinations(files.map((file) => file.filename))
+            : []
+
+        const currentImages = oldData.images || (oldData.image ? [oldData.image] : [])
+        const { images, changed } = resolveEditedImages(
+            req.body.keepImages,
+            currentImages,
+            uploaded
+        )
+
+        if (!value.content && !images.length)
+            throw new ResponseError(400, "Konten dan gambar tidak boleh kosong bersamaan!")
+
+        // Membedakan "field tidak dikirim" dari "dikirim tapi dikosongkan":
+        // yang pertama berarti biarkan apa adanya, yang kedua berarti hapus
+        // teksnya. Tanpa ini, mengosongkan teks tidak pernah tersimpan.
+        const valid: any = {}
+        if (req.body.content !== undefined) valid.content = value.content || null
+
+        if (changed) {
+            valid.images = images.length ? images : null
+            valid.image = images[0] || null
+        }
+
+        await this.replyRepository.update(id, valid)
+
+        return {
+            message: "Reply updated!",
+            data: valid,
+        }
     }
 
     async delete(id: any, session: number) {

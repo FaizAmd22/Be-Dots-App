@@ -7,7 +7,8 @@ export const createThreadSchema = Joi.object({
 })
 
 export const updateThreadSchema = Joi.object({
-    content: Joi.string().max(150).allow(null),
+    // Boleh kosong: thread yang isinya hanya gambar itu sah.
+    content: Joi.string().max(150).allow(null, ""),
     image: Joi.string().allow(null),
     updated_at: Joi.date().default(new Date())
 })

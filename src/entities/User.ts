@@ -3,6 +3,8 @@ import { Thread } from "./Thread";
 import { Reply } from "./Reply";
 import { Like } from "./Like";
 import { Follow } from "./Follow";
+import { ConversationParticipant } from "./ConversationParticipant";
+import { Message } from "./Message";
 
 @Entity({ name: "users" })
 export class User {
@@ -50,6 +52,17 @@ export class User {
 
     @OneToMany(() => Reply, (reply) => reply.author)
     replies?: Reply[];
+
+    @OneToMany(() => ConversationParticipant, (participant) => participant.user)
+    conversations?: ConversationParticipant[];
+
+    @OneToMany(() => Message, (message) => message.sender)
+    messages?: Message[];
+
+    // Diperbarui saat koneksi socket terakhir milik user ini terputus.
+    // Null berarti belum pernah online sejak fitur ini ada.
+    @Column({ type: "timestamp", nullable: true })
+    last_seen_at?: Date;
 
     @Column({ default: () => "NOW()" })
     created_at!: Date;

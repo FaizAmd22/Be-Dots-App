@@ -7,6 +7,7 @@ import ReplyController from "../controllers/ReplyController";
 import LikeController from "../controllers/LikeController";
 import FollowController from "../controllers/FollowController";
 import authController from "../controllers/AuthController";
+import ChatController from "../controllers/ChatController";
 
 const routes = Router();
 const uploadMiddleware = new uploadFile("image");
@@ -34,16 +35,17 @@ routes.delete("/user/delete/:id", AuthMiddleware.Auth, UserControllers.deleteUse
 // Thread API
 routes.get("/thread", ThreadController.getAllThread)
 routes.get("/threads", AuthMiddleware.Auth, ThreadController.getAllThreadWithAuth)
-routes.post("/thread", AuthMiddleware.Auth, uploadMiddleware.handleUpload.bind(uploadMiddleware), ThreadController.createThread)
+routes.post("/thread", AuthMiddleware.Auth, uploadMiddleware.handleUploadMultiple.bind(uploadMiddleware), ThreadController.createThread)
 routes.get("/thread/:id", ThreadController.getThread)
 routes.get("/threads/:id", AuthMiddleware.Auth, ThreadController.getThreadWithAuth)
-routes.patch("/thread/:id", AuthMiddleware.Auth, uploadMiddleware.handleUpload.bind(uploadMiddleware), ThreadController.updateThread)
+routes.patch("/thread/:id", AuthMiddleware.Auth, uploadMiddleware.handleUploadMultiple.bind(uploadMiddleware), ThreadController.updateThread)
 routes.delete("/thread/:id", AuthMiddleware.Auth, ThreadController.deleteThread)
 
 // Reply
 routes.get("/reply", ReplyController.getAllReply)
 routes.get("/reply/:id", AuthMiddleware.Auth,ReplyController.getReplyWithAuth)
-routes.post("/thread/:id/reply", AuthMiddleware.Auth, uploadMiddleware.handleUpload.bind(uploadMiddleware), ReplyController.createReply)
+routes.post("/thread/:id/reply", AuthMiddleware.Auth, uploadMiddleware.handleUploadMultiple.bind(uploadMiddleware), ReplyController.createReply)
+routes.patch("/reply/:id", AuthMiddleware.Auth, uploadMiddleware.handleUploadMultiple.bind(uploadMiddleware), ReplyController.updateReply)
 routes.delete("/reply/:id", AuthMiddleware.Auth, ReplyController.deleteReply)
 
 // Like API
@@ -56,5 +58,17 @@ routes.post("/reply/:replyId/like", AuthMiddleware.Auth, LikeController.createLi
 routes.get("/follow/:id", FollowController.getFollow)
 routes.post("/follow", AuthMiddleware.Auth, FollowController.follow)
 routes.post("/unfollow", AuthMiddleware.Auth, FollowController.unFollow)
+
+// Chat API
+// unread-count didaftarkan lebih dulu supaya tidak tertangkap sebagai :id.
+routes.get("/conversations/unread-count", AuthMiddleware.Auth, ChatController.getUnreadCount)
+routes.get("/conversations", AuthMiddleware.Auth, ChatController.getConversations)
+routes.post("/conversations", AuthMiddleware.Auth, ChatController.createConversation)
+routes.get("/conversations/:id/messages", AuthMiddleware.Auth, ChatController.getMessages)
+routes.post("/conversations/:id/messages", AuthMiddleware.Auth, uploadMiddleware.handleUploadMultiple.bind(uploadMiddleware), ChatController.createMessage)
+// forward didaftarkan sebelum route ber-:id supaya "messages" tidak terbaca sebagai id.
+routes.post("/conversations/messages/forward", AuthMiddleware.Auth, ChatController.forwardMessages)
+routes.post("/conversations/:id/messages/delete", AuthMiddleware.Auth, ChatController.deleteMessages)
+routes.patch("/conversations/:id/read", AuthMiddleware.Auth, ChatController.markAsRead)
 
 export default routes;
