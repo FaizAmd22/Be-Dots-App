@@ -61,6 +61,44 @@ export default new (class FollowService {
         else return false
     }
 
+    // Daftar followers & following milik user mana pun (berdasarkan username).
+    //
+    // Beda dengan get(): isFollow di sini dihitung dari sudut pandang user
+    // yang SEDANG MELIHAT, supaya tombol Follow/Unfollow di tiap kartu benar.
+    // get() menghitungnya dari sudut pandang pemilik profil, yang hanya tepat
+    // untuk daftar milik sendiri. viewerId null untuk tamu: semua isFollow false.
+    async getUserFollows(username: string, viewerId: number | null) {
+        const users = await AppDataSource.query(
+            `SELECT id, name, username, picture FROM users WHERE username = $1`,
+            [username]
+        )
+        if (!users[0]) throw new ResponseError(404, "User not found!")
+
+        // joinColumn: sisi relasi yang ditampilkan; whereColumn: sisi pemilik daftar.
+        const listQuery = (joinColumn: string, whereColumn: string) => `
+            SELECT u.id, u.name, u.username, u.picture, u.bio,
+                   EXISTS (
+                       SELECT 1 FROM follows v
+                       WHERE v."followerId" = $2::int AND v."followingId" = u.id
+                   ) AS "isFollow"
+            FROM follows f
+            JOIN users u ON u.id = f."${joinColumn}"
+            WHERE f."${whereColumn}" = $1
+            ORDER BY f.id DESC`
+
+        const [follower, following] = await Promise.all([
+            AppDataSource.query(listQuery("followerId", "followingId"), [users[0].id, viewerId]),
+            AppDataSource.query(listQuery("followingId", "followerId"), [users[0].id, viewerId]),
+        ])
+
+        return {
+            message: "Success get user follows!",
+            user: users[0],
+            follower,
+            following,
+        }
+    }
+
     async follow(req: Request, res: Response) {
         const following = req.body.following
         const follower = res.locals.session.id

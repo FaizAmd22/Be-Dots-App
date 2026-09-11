@@ -57,6 +57,10 @@ routes.post("/reply/:replyId/like", AuthMiddleware.Auth, LikeController.createLi
 
 // Follow API
 routes.get("/follow/:id", FollowController.getFollow)
+// Daftar followers/following milik user mana pun; isFollow dari sudut pandang
+// yang melihat (tamu memakai versi tanpa login).
+routes.get("/user/:username/follows", FollowController.getUserFollows)
+routes.get("/users/:username/follows", AuthMiddleware.Auth, FollowController.getUserFollows)
 routes.post("/follow", AuthMiddleware.Auth, FollowController.follow)
 routes.post("/unfollow", AuthMiddleware.Auth, FollowController.unFollow)
 
