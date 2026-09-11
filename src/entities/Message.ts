@@ -45,6 +45,6 @@ export class Message {
     @Column({ length: 64, nullable: true })
     client_id?: string;
 
-    @Column({ default: () => "NOW()" })
+    @Column({ type: "timestamptz", default: () => "NOW()" })
     created_at!: Date;
 }

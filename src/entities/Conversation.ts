@@ -35,11 +35,11 @@ export class Conversation {
     @OneToMany(() => Message, (message) => message.conversation)
     messages?: Message[];
 
-    @Column({ default: () => "NOW()" })
+    @Column({ type: "timestamptz", default: () => "NOW()" })
     created_at!: Date;
 
     // Disimpan terpisah supaya daftar percakapan bisa diurutkan tanpa subquery
     // ke tabel messages. Diperbarui setiap kali ada pesan baru.
-    @Column({ default: () => "NOW()" })
+    @Column({ type: "timestamptz", default: () => "NOW()" })
     last_message_at!: Date;
 }

@@ -7,6 +7,7 @@ import cloudinary from "../libs/cloudinary";
 import { createReplySchema, updateReplySchema } from "../utils/validator/replyValidator";
 import { resolveEditedImages } from "../utils/editedImages";
 import LikeService from "./LikeService";
+import NotificationService from "./NotificationService";
 
 export default new (class ReplyService {
     private readonly replyRepository: Repository<Reply> = AppDataSource.getRepository(Reply)
@@ -154,7 +155,8 @@ export default new (class ReplyService {
         };
         
         // insert(), bukan save(): save() membungkus INSERT dalam transaksi.
-        await this.replyRepository.insert(valid);
+        const inserted = await this.replyRepository.insert(valid);
+        await NotificationService.notifyReply(loginSession.id, inserted.identifiers[0].id);
         // await redisClient.del("threadsWithAuth")
         // await redisClient.del("threads");
 

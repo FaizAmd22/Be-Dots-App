@@ -34,6 +34,6 @@ export class ConversationParticipant {
     @Column({ type: "uuid", nullable: true })
     last_read_message_id?: string;
 
-    @Column({ default: () => "NOW()" })
+    @Column({ type: "timestamptz", default: () => "NOW()" })
     joined_at!: Date;
 }

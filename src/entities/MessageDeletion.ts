@@ -24,6 +24,6 @@ export class MessageDeletion {
     })
     user?: User;
 
-    @Column({ default: () => "NOW()" })
+    @Column({ type: "timestamptz", default: () => "NOW()" })
     created_at!: Date;
 }

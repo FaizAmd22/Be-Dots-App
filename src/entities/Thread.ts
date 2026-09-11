@@ -34,9 +34,9 @@ export class Thread {
     })
     author?: User;
 
-    @Column({ default: () => "NOW()" })
+    @Column({ type: "timestamptz", default: () => "NOW()" })
     created_at!: Date;
 
-    @Column({ default: () => "NOW()" })
+    @Column({ type: "timestamptz", default: () => "NOW()" })
     updated_at?: Date;
 }

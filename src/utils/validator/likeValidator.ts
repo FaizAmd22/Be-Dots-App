@@ -7,5 +7,5 @@ export const createLikeThreadSchema = Joi.object({
 
 export const createLikeReplySchema = Joi.object({
     user: Joi.number(),
-    reply: Joi.number()
+    reply: Joi.string().uuid()
 })

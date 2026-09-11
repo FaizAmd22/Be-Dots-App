@@ -4,6 +4,7 @@ import { AppDataSource } from "../data-source"
 import { Like } from "../entities/Like"
 import ResponseError from "../error/responseError"
 import { createLikeReplySchema, createLikeThreadSchema } from "../utils/validator/likeValidator"
+import NotificationService from "./NotificationService"
 
 export default new (class LikeService {
     private readonly likeRepository: Repository<Like> = AppDataSource.getRepository(Like)
@@ -76,13 +77,19 @@ export default new (class LikeService {
             .execute()
 
         if (removed.affected) {
+            await NotificationService.removeThreadLike(loginSession.id, value.thread)
             return { message: "Succes remove like!", data: { liked: false } }
         }
 
-        const inserted = await this.likeRepository.insert({
-            thread: value.thread,
-            author: { id: loginSession.id },
-        })
+        // Notifikasi tidak bergantung pada baris like-nya, jadi keduanya
+        // dikirim bersamaan dan like tidak bertambah lambat.
+        const [inserted] = await Promise.all([
+            this.likeRepository.insert({
+                thread: value.thread,
+                author: { id: loginSession.id },
+            }),
+            NotificationService.notifyThreadLike(loginSession.id, value.thread),
+        ])
 
         return {
             message: "Success like!",
@@ -107,59 +114,40 @@ export default new (class LikeService {
     }
 
     async likeReply(req: Request, res: Response) {
-        const replyId = parseInt(req.params.replyId, 10)
-        const data = {
-            reply: replyId
-        }
-
-        const { error, value } = createLikeReplySchema.validate(data)
+        // Id reply sudah UUID. parseInt() yang dulu di sini mengubahnya menjadi
+        // angka acak (atau NaN), sehingga like pada reply selalu gagal.
+        const { error, value } = createLikeReplySchema.validate({ reply: req.params.replyId })
         if (error) throw new ResponseError(400, error.message)
 
         const loginSession = res.locals.session
-        console.log(loginSession);
-        console.log(value);
 
-        const likeSelected = await this.likeRepository.findOne({
-            where: {
-                author: {
-                    id: loginSession.id
-                },
-                reply: {
-                    id: value.reply
-                }
-            }
-        })
+        // Pola yang sama dengan likeThread: coba hapus dulu, dan kalau tidak
+        // ada yang terhapus berarti ini like baru.
+        const removed = await this.likeRepository
+            .createQueryBuilder()
+            .delete()
+            .where(`"authorId" = :authorId AND "replyId" = :replyId`, {
+                authorId: loginSession.id,
+                replyId: value.reply,
+            })
+            .execute()
 
-        console.log("likeSelected :", likeSelected);
-
-        if (likeSelected) {
-            await this.likeRepository.remove(likeSelected)
-            // await redisClient.del("threadsWithAuth")
-            // await redisClient.del("threads");
-            // await redisClient.del("following");
-            // await redisClient.del("follower");
-            // await redisClient.del("users");
-
-            return {message: "Succes remove like!"}
+        if (removed.affected) {
+            await NotificationService.removeReplyLike(loginSession.id, value.reply)
+            return { message: "Succes remove like!", data: { liked: false } }
         }
 
-        const like = this.likeRepository.create({
-            reply: value.reply,
-            author: {
-                id: loginSession.id
-            }
-        })
-
-        const response = await this.likeRepository.save(like)
-        // await redisClient.del("threadsWithAuth")
-        // await redisClient.del("threads");
-        // await redisClient.del("following");
-        // await redisClient.del("follower");
-        // await redisClient.del("users");
+        const [inserted] = await Promise.all([
+            this.likeRepository.insert({
+                reply: { id: value.reply },
+                author: { id: loginSession.id },
+            }),
+            NotificationService.notifyReplyLike(loginSession.id, value.reply),
+        ])
 
         return {
             message: "Success like!",
-            data: response
+            data: { id: inserted.identifiers[0].id, liked: true }
         }
     }
 })()

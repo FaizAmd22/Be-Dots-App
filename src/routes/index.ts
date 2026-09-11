@@ -8,6 +8,7 @@ import LikeController from "../controllers/LikeController";
 import FollowController from "../controllers/FollowController";
 import authController from "../controllers/AuthController";
 import ChatController from "../controllers/ChatController";
+import NotificationController from "../controllers/NotificationController";
 
 const routes = Router();
 const uploadMiddleware = new uploadFile("image");
@@ -70,5 +71,11 @@ routes.post("/conversations/:id/messages", AuthMiddleware.Auth, uploadMiddleware
 routes.post("/conversations/messages/forward", AuthMiddleware.Auth, ChatController.forwardMessages)
 routes.post("/conversations/:id/messages/delete", AuthMiddleware.Auth, ChatController.deleteMessages)
 routes.patch("/conversations/:id/read", AuthMiddleware.Auth, ChatController.markAsRead)
+
+// Notification API
+// unread-count didaftarkan lebih dulu, sama seperti di Chat API.
+routes.get("/notifications/unread-count", AuthMiddleware.Auth, NotificationController.getUnreadCount)
+routes.get("/notifications", AuthMiddleware.Auth, NotificationController.getNotifications)
+routes.patch("/notifications/read", AuthMiddleware.Auth, NotificationController.markAllAsRead)
 
 export default routes;

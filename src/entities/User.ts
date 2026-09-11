@@ -61,9 +61,9 @@ export class User {
 
     // Diperbarui saat koneksi socket terakhir milik user ini terputus.
     // Null berarti belum pernah online sejak fitur ini ada.
-    @Column({ type: "timestamp", nullable: true })
+    @Column({ type: "timestamptz", nullable: true })
     last_seen_at?: Date;
 
-    @Column({ default: () => "NOW()" })
+    @Column({ type: "timestamptz", default: () => "NOW()" })
     created_at!: Date;
 }

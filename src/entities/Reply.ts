@@ -43,6 +43,6 @@ export class Reply {
     })
     author?: User
 
-    @Column({ default: () => "NOW()" })
+    @Column({ type: "timestamptz", default: () => "NOW()" })
     created_at!: Date;
 }

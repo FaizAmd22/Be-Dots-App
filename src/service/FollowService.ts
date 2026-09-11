@@ -4,6 +4,7 @@ import { AppDataSource } from "../data-source"
 import { Follow } from "../entities/Follow"
 import { User } from "../entities/User"
 import ResponseError from "../error/responseError"
+import NotificationService from "./NotificationService"
 
 export default new (class FollowService {
     private readonly followRepository: Repository<Follow> = AppDataSource.getRepository(Follow)
@@ -82,6 +83,7 @@ export default new (class FollowService {
         if (isFollow) throw new ResponseError(400, "You've already follow this user!")
         
         await this.followRepository.save({ following, follower })
+        await NotificationService.notifyFollow(follower, Number(following))
 
         return {
             message: "Follow Success!"
@@ -113,6 +115,8 @@ export default new (class FollowService {
         if(!isFollow) throw new ResponseError(400, "You're not follow this user!")
         
         await this.followRepository.delete({ follower, following })
+        // Follow yang dibatalkan tidak lagi layak diberitahukan.
+        await NotificationService.removeFollow(follower, Number(following))
 
         return {
             message: "Unfollow Success!"
