@@ -18,54 +18,47 @@ export default new (class ThreadService {
 
     async getAll(req: Request, res: Response) {
         try {
-            // let dataThread = await redisClient.get('threads')
+            const author = parseInt(req.query.author as string, 10)
+            const username = typeof req.query.username === "string" ? req.query.username : undefined
+            
+            const page = Math.max(parseInt(req.query.page as string) || 1, 1);
+            const limit = Math.min(Math.max(parseInt(req.query.limit as string) || 20, 1), 50);
+            const skip = (page - 1) * limit;
 
-            // if (!dataThread) {
-                // ?author=<id> dipakai halaman profil. Sebelumnya profil
-                // mengunduh seluruh feed lalu menyaring milik satu user di
-                // browser, jadi ikut melambat setiap ada thread baru dari siapa pun.
-                const author = parseInt(req.query.author as string, 10)
-                const username = typeof req.query.username === "string" ? req.query.username : undefined
-                const response = await this.threadRepository.find({
-                    where: !isNaN(author)
-                        ? { author: { id: author } }
-                        : username
-                        ? { author: { username } }
-                        : undefined,
-                    order: {
-                        id: "DESC"
-                    },
-                    relations: {
-                        author: true,
-                        likes: true,
-                        replies: true,
-                    }
-                });
-                // console.log("userId :", userId);
-                const datas = [];
-                let i = 0
-                
-                for (i; i < response.length; i++) {
-                    datas.push({
-                        id: response[i].id,
-                        content: response[i].content,
-                        image: response[i].image,
-                        images: response[i].images || (response[i].image ? [response[i].image] : []),
-                        likes: response[i].likes!.length,
-                        replies: response[i].replies!.length,
-                        author: response[i].author,
-                        created_at: response[i].created_at,
-                        updated_at: response[i].updated_at,
-                    });
-                }
+            const query = this.threadRepository
+                .createQueryBuilder("thread")
+                .leftJoinAndSelect("thread.author", "author")
+                .loadRelationCountAndMap("thread.likesCount", "thread.likes")
+                .loadRelationCountAndMap("thread.repliesCount", "thread.replies")
+                .orderBy("thread.created_at", "DESC")
+                .take(limit)
+                .skip(skip);
 
-                // dataThread = JSON.stringify(datas)
-                // await redisClient.set("threads", JSON.stringify(datas))
-            // }
+            if (!isNaN(author)) query.where("author.id = :author", { author })
+            else if (username) query.where("author.username = :username", { username })
+
+            const response = await query.getMany();
+
+            const datas = response.map((item: any) => ({
+                id: item.id,
+                content: item.content,
+                image: item.image,
+                images: item.images || (item.image ? [item.image] : []),
+                likes: item.likesCount || 0,
+                replies: item.repliesCount || 0,
+                author: item.author,
+                created_at: item.created_at,
+                updated_at: item.updated_at,
+            }));
 
             return {
                 message: "Success getting all thread!",
-                data: datas
+                data: datas,
+                pagination: {
+                    page,
+                    limit,
+                    hasMore: response.length === limit
+                }
             }
         } catch (error) {
             if (error instanceof ResponseError) throw error;
@@ -75,66 +68,59 @@ export default new (class ThreadService {
 
     async getAllWithAuth(req: Request, res: Response) {
         try {
-            // let dataThread = await redisClient.get('threadsWithAuth')
+            const page = Math.max(parseInt(req.query.page as string) || 1, 1);
+            const limit = Math.min(Math.max(parseInt(req.query.limit as string) || 20, 1), 50);
+            const skip = (page - 1) * limit;
 
-            // if (!dataThread) {
-                const query = this.threadRepository
+            const query = this.threadRepository
                 .createQueryBuilder("thread")
                 .leftJoinAndSelect("thread.author", "author")
-                .leftJoinAndSelect("thread.likes", "likes")
-                .leftJoinAndSelect("likes.author", "likeAuthor")
-                .leftJoinAndSelect("thread.replies", "replies")
-                .leftJoinAndSelect("replies.author", "replyAuthor")
-                .orderBy("thread.created_at", "DESC");
+                .loadRelationCountAndMap("thread.likesCount", "thread.likes")
+                .loadRelationCountAndMap("thread.repliesCount", "thread.replies")
+                .orderBy("thread.created_at", "DESC")
+                .take(limit)
+                .skip(skip);
 
-                // ?author=<id> dipakai halaman profil: yang disaring database,
-                // bukan browser setelah mengunduh seluruh feed.
-                const author = parseInt(req.query.author as string, 10)
-                const username = typeof req.query.username === "string" ? req.query.username : undefined
-                if (!isNaN(author)) query.where("author.id = :author", { author })
-                else if (username) query.where("author.username = :username", { username })
+            const author = parseInt(req.query.author as string, 10)
+            const username = typeof req.query.username === "string" ? req.query.username : undefined
+            if (!isNaN(author)) query.where("author.id = :author", { author })
+            else if (username) query.where("author.username = :username", { username })
 
-                const response = await query.getMany();
-    
-                const userId = res.locals.session.id
+            const response = await query.getMany();
 
-                // Daftar thread yang sudah kita like diambil SEKALI di sini.
-                // Sebelumnya tiap thread memicu satu query sendiri, jadi feed
-                // berisi 50 thread berarti 51 perjalanan ke database.
+            const userId = res.locals.session.id;
+            const threadIds = response.map((t) => t.id);
+
+            let likedThreadIds = new Set<string>();
+            if (threadIds.length > 0) {
                 const likedRows: Array<{ threadId: string }> = await AppDataSource.query(
-                    `SELECT "threadId" FROM likes WHERE "authorId" = $1 AND "threadId" IS NOT NULL`,
-                    [userId]
-                )
-                const likedThreadIds = new Set(likedRows.map((row) => row.threadId))
+                    `SELECT "threadId" FROM likes WHERE "authorId" = $1 AND "threadId" = ANY($2)`,
+                    [userId, threadIds]
+                );
+                likedThreadIds = new Set(likedRows.map((row) => row.threadId));
+            }
 
-                const datas = [];
-                let i = 0
-                for (i; i < response.length; i++) {
-                    const isLiked = likedThreadIds.has(response[i].id)
-                    
-                    datas.push({
-                        id: response[i].id,
-                        content: response[i].content,
-                        image: response[i].image,
-                        images: response[i].images || (response[i].image ? [response[i].image] : []),
-                        isLike: isLiked,
-                        likedPerson: response[i].likes,
-                        likes: response[i].likes!.length,
-                        replies: response[i].replies!.length,
-                        author: response[i].author,
-                        created_at: response[i].created_at,
-                        updated_at: response[i].updated_at,
-                    });
-                }
-    
-            //     dataThread = JSON.stringify(datas)
-            //     await redisClient.set("threadsWithAuth", JSON.stringify(datas))
-            // }
-
+            const datas = response.map((item: any) => ({
+                id: item.id,
+                content: item.content,
+                image: item.image,
+                images: item.images || (item.image ? [item.image] : []),
+                isLike: likedThreadIds.has(item.id),
+                likes: item.likesCount || 0,
+                replies: item.repliesCount || 0,
+                author: item.author,
+                created_at: item.created_at,
+                updated_at: item.updated_at,
+            }));
 
             return {
                 message: "Success getting all thread!",
-                data: datas
+                data: datas,
+                pagination: {
+                    page,
+                    limit,
+                    hasMore: response.length === limit
+                }
             }
         } catch (error) {
             if (error instanceof ResponseError) throw error;
